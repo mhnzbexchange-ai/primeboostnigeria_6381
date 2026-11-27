@@ -27,11 +27,26 @@ interface DashboardStats {
   thisMonthSpend: number;
 }
 
+const BANK_DETAILS = {
+  bankName: 'Kuda Microfinance Bank',
+  accountName: 'CHUKWUDI AWA MBA',
+  accountNumber: '3004047015',
+};
+
+const MAX_RECEIPT_SIZE = 5 * 1024 * 1024;
+const ALLOWED_RECEIPT_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+];
+
 export default function DashboardBentoGrid() {
   const [fundModalOpen, setFundModalOpen] = useState(false);
   const [fundAmount, setFundAmount] = useState('');
-  const [selectedMethod, setSelectedMethod] = useState('paystack');
   const [fundLoading, setFundLoading] = useState(false);
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [transferReference, setTransferReference] = useState('');
 
   const [stats, setStats] = useState<DashboardStats>({
     walletBalance: 0,
@@ -54,32 +69,35 @@ export default function DashboardBentoGrid() {
     fetchStats();
   }, [user?.id]);
 
-  // Real-time: re-fetch stats when orders or wallet change
   useEffect(() => {
     if (!user?.id) return;
 
     const ordersChannel = supabase
       .channel(`bento_orders_rt_${user.id}`)
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'orders',
-        filter: `user_id=eq.${user.id}`,
-      }, () => {
-        fetchStats();
-      })
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'orders',
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => fetchStats()
+      )
       .subscribe();
 
     const walletChannel = supabase
       .channel(`bento_wallet_rt_${user.id}`)
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'wallets',
-        filter: `user_id=eq.${user.id}`,
-      }, () => {
-        fetchStats();
-      })
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'wallets',
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => fetchStats()
+      )
       .subscribe();
 
     return () => {
@@ -96,9 +114,7 @@ export default function DashboardBentoGrid() {
     try {
       const { data: wallet } = await supabase
         .from('wallets')
-        .select(
-          'balance, referral_earnings, pending_referral_withdrawal'
-        )
+        .select('balance, referral_earnings, pending_referral_withdrawal')
         .eq('user_id', user.id)
         .maybeSingle();
 
@@ -108,7 +124,6 @@ export default function DashboardBentoGrid() {
         .eq('user_id', user.id);
 
       const now = new Date();
-
       const monthStart = new Date(
         now.getFullYear(),
         now.getMonth(),
@@ -125,14 +140,10 @@ export default function DashboardBentoGrid() {
         ).length || 0;
 
       const completedOrders =
-        orders?.filter(
-          (o) => o.order_status === 'completed'
-        ).length || 0;
+        orders?.filter((o) => o.order_status === 'completed').length || 0;
 
       const failedOrders =
-        orders?.filter(
-          (o) => o.order_status === 'failed'
-        ).length || 0;
+        orders?.filter((o) => o.order_status === 'failed').length || 0;
 
       const thisMonthSpend =
         orders
@@ -143,10 +154,7 @@ export default function DashboardBentoGrid() {
                 o.order_status === 'active' ||
                 o.order_status === 'processing')
           )
-          ?.reduce(
-            (sum, o) => sum + Number(o.amount),
-            0
-          ) || 0;
+          ?.reduce((sum, o) => sum + Number(o.amount), 0) || 0;
 
       setStats({
         walletBalance: Number(wallet?.balance || 0),
@@ -154,9 +162,7 @@ export default function DashboardBentoGrid() {
         activeOrders,
         completedOrders,
         failedOrders,
-        referralEarnings: Number(
-          wallet?.referral_earnings || 0
-        ),
+        referralEarnings: Number(wallet?.referral_earnings || 0),
         pendingReferralWithdrawal: Number(
           wallet?.pending_referral_withdrawal || 0
         ),
@@ -169,7 +175,6 @@ export default function DashboardBentoGrid() {
     }
   };
 
-  // PAYSTACK FUNDING
   const handleFundWallet = async () => {
     const amount = Number(fundAmount);
 
@@ -187,89 +192,90 @@ export default function DashboardBentoGrid() {
       return;
     }
 
-    if (!user?.email) {
-      toast.error(
-        'Please log in again before funding your wallet.'
-      );
+    if (!user?.id) {
+      toast.error('Please log in again before funding your wallet.');
       return;
     }
 
-    if (selectedMethod === 'bank_transfer') {
-      toast.info(
-        'Bank Transfer setup is coming next. No payment has been made.'
-      );
+    if (!proofFile) {
+      toast.error('Please upload your payment receipt.');
+      return;
+    }
+
+    if (!ALLOWED_RECEIPT_TYPES.includes(proofFile.type)) {
+      toast.error('Receipt must be JPG, PNG, WEBP or PDF.');
+      return;
+    }
+
+    if (proofFile.size > MAX_RECEIPT_SIZE) {
+      toast.error('Receipt must not exceed 5MB.');
       return;
     }
 
     setFundLoading(true);
 
+    const fileExtension = proofFile.name.split('.').pop()?.toLowerCase() || 'file';
+    const filePath = `${user.id}/${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2)}.${fileExtension}`;
+
     try {
-      const response = await fetch(
-        '/api/paystack/initialize',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            email: user.email,
-            amount,
-          }),
-        }
-      );
+      const { error: uploadError } = await supabase.storage
+        .from('payment-proofs')
+        .upload(filePath, proofFile, {
+          contentType: proofFile.type,
+          upsert: false,
+        });
 
-      const data = await response.json();
+      if (uploadError) throw uploadError;
 
-      if (
-        !response.ok ||
-        !data.success ||
-        !data.authorization_url
-      ) {
-        throw new Error(
-          data?.error ||
-            'Unable to start Paystack payment'
-        );
+      const reference =
+        transferReference.trim() || `BT-${Date.now()}`;
+
+      const { error: insertError } = await supabase
+        .from('bank_transfer_payments')
+        .insert({
+          user_id: user.id,
+          amount,
+          reference,
+          proof_path: filePath,
+          status: 'pending',
+        });
+
+      if (insertError) {
+        await supabase.storage.from('payment-proofs').remove([filePath]);
+        throw insertError;
       }
 
-      // Nothing is added to the wallet here.
-      // Paystack must confirm the payment first.
-
+      toast.success('Receipt submitted. Your payment is awaiting verification.');
       setFundModalOpen(false);
       setFundAmount('');
-
-      window.location.href =
-        data.authorization_url;
+      setProofFile(null);
+      setTransferReference('');
     } catch (error: any) {
-      console.error(
-        'Wallet funding error:',
-        error
-      );
-
+      console.error('Bank transfer submission error:', error);
       toast.error(
-        error?.message ||
-          'Unable to start payment. Please try again.'
+        error?.message || 'Unable to submit payment proof. Please try again.'
       );
     } finally {
       setFundLoading(false);
     }
   };
 
-  const quickAmounts = [
-    1000,
-    2000,
-    5000,
-    10000,
-    20000,
-    50000,
-  ];
+  const quickAmounts = [1000, 2000, 5000, 10000, 20000, 50000];
+
+  const closeFundModal = () => {
+    if (fundLoading) return;
+    setFundModalOpen(false);
+    setProofFile(null);
+    setTransferReference('');
+  };
 
   return (
     <>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-
         {/* Wallet Balance */}
         <div className="sm:col-span-2 xl:col-span-2 card-base card-gradient-bg border-primary/30 glow-gold-sm relative overflow-hidden">
-
           <div
             className="absolute top-0 right-0 w-40 h-40 rounded-full opacity-10 blur-2xl"
             style={{
@@ -280,36 +286,25 @@ export default function DashboardBentoGrid() {
 
           <div className="flex items-start justify-between mb-4 relative z-10">
             <div>
-              <p className="section-label mb-1">
-                WALLET BALANCE
-              </p>
-
+              <p className="section-label mb-1">WALLET BALANCE</p>
               <div className="text-3xl sm:text-4xl font-extrabold tabular-nums gold-gradient-text break-all">
                 {statsLoading
                   ? '...'
-                  : `₦${stats.walletBalance.toLocaleString(
-                      'en-NG'
-                    )}`}
+                  : `₦${stats.walletBalance.toLocaleString('en-NG')}`}
               </div>
-
               <p className="text-xs text-muted-foreground mt-1">
                 Available to spend
               </p>
             </div>
 
             <div className="p-3 rounded-xl bg-primary/10">
-              <Wallet
-                size={24}
-                className="text-primary"
-              />
+              <Wallet size={24} className="text-primary" />
             </div>
           </div>
 
           <div className="flex flex-wrap gap-2 relative z-10">
             <button
-              onClick={() =>
-                setFundModalOpen(true)
-              }
+              onClick={() => setFundModalOpen(true)}
               className="btn-primary flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold"
             >
               <Plus size={13} />
@@ -325,33 +320,19 @@ export default function DashboardBentoGrid() {
         {/* Total Orders */}
         <div className="card-base card-gradient-bg hover:border-primary/20 transition-all">
           <div className="flex items-center justify-between mb-3">
-            <p className="section-label">
-              TOTAL ORDERS
-            </p>
-
+            <p className="section-label">TOTAL ORDERS</p>
             <div className="p-2 rounded-lg bg-blue-400/10">
-              <ShoppingBag
-                size={16}
-                className="text-blue-400"
-              />
+              <ShoppingBag size={16} className="text-blue-400" />
             </div>
           </div>
-
           <div className="text-3xl font-extrabold tabular-nums mb-1">
-            {statsLoading
-              ? '...'
-              : stats.totalOrders}
+            {statsLoading ? '...' : stats.totalOrders}
           </div>
-
-          <p className="text-xs text-muted-foreground">
-            All time
-          </p>
-
+          <p className="text-xs text-muted-foreground">All time</p>
           <div className="mt-3 flex gap-1.5">
             <span className="badge-base status-completed">
               {stats.completedOrders} done
             </span>
-
             <span className="badge-base status-failed">
               {stats.failedOrders} failed
             </span>
@@ -361,38 +342,22 @@ export default function DashboardBentoGrid() {
         {/* Active Orders */}
         <div
           className={`card-base card-gradient-bg transition-all ${
-            stats.activeOrders > 0
-              ? 'border-yellow-500/30' :''
+            stats.activeOrders > 0 ? 'border-yellow-500/30' : ''
           }`}
         >
           <div className="flex items-center justify-between mb-3">
-            <p className="section-label">
-              ACTIVE ORDERS
-            </p>
-
+            <p className="section-label">ACTIVE ORDERS</p>
             <div className="p-2 rounded-lg bg-yellow-400/10">
-              <Clock
-                size={16}
-                className="text-yellow-400 animate-pulse"
-              />
+              <Clock size={16} className="text-yellow-400 animate-pulse" />
             </div>
           </div>
-
           <div className="text-3xl font-extrabold tabular-nums mb-1">
-            {statsLoading
-              ? '...'
-              : stats.activeOrders}
+            {statsLoading ? '...' : stats.activeOrders}
           </div>
-
-          <p className="text-xs text-muted-foreground">
-            Currently processing
-          </p>
-
+          <p className="text-xs text-muted-foreground">Currently processing</p>
           {stats.activeOrders > 0 && (
             <div className="mt-3">
-              <span className="badge-base status-processing">
-                In progress
-              </span>
+              <span className="badge-base status-processing">In progress</span>
             </div>
           )}
         </div>
@@ -400,30 +365,17 @@ export default function DashboardBentoGrid() {
         {/* This Month */}
         <div className="card-base card-gradient-bg hover:border-primary/20 transition-all">
           <div className="flex items-center justify-between mb-3">
-            <p className="section-label">
-              THIS MONTH
-            </p>
-
+            <p className="section-label">THIS MONTH</p>
             <div className="p-2 rounded-lg bg-green-400/10">
-              <TrendingUp
-                size={16}
-                className="text-green-400"
-              />
+              <TrendingUp size={16} className="text-green-400" />
             </div>
           </div>
-
           <div className="text-2xl font-extrabold tabular-nums mb-1 text-green-400">
             {statsLoading
               ? '...'
-              : `₦${stats.thisMonthSpend.toLocaleString(
-                  'en-NG'
-                )}`}
+              : `₦${stats.thisMonthSpend.toLocaleString('en-NG')}`}
           </div>
-
-          <p className="text-xs text-muted-foreground">
-            Total spent this month
-          </p>
-
+          <p className="text-xs text-muted-foreground">Total spent this month</p>
           <div className="mt-3 w-full bg-muted rounded-full h-1.5 overflow-hidden">
             <div
               className="h-full gold-gradient-bg rounded-full"
@@ -435,37 +387,20 @@ export default function DashboardBentoGrid() {
         {/* Referral Earnings */}
         <div className="card-base card-gradient-bg hover:border-primary/20 transition-all">
           <div className="flex items-center justify-between mb-3">
-            <p className="section-label">
-              REFERRAL EARNINGS
-            </p>
-
+            <p className="section-label">REFERRAL EARNINGS</p>
             <div className="p-2 rounded-lg bg-primary/10">
-              <Gift
-                size={16}
-                className="text-primary"
-              />
+              <Gift size={16} className="text-primary" />
             </div>
           </div>
-
           <div className="text-2xl font-extrabold tabular-nums mb-1 gold-gradient-text">
             {statsLoading
               ? '...'
-              : `₦${stats.referralEarnings.toLocaleString(
-                  'en-NG'
-                )}`}
+              : `₦${stats.referralEarnings.toLocaleString('en-NG')}`}
           </div>
-
-          <p className="text-xs text-muted-foreground">
-            Total earned
-          </p>
-
+          <p className="text-xs text-muted-foreground">Total earned</p>
           <div className="mt-2 flex items-center gap-1.5">
             <span className="badge-base status-pending">
-              ₦
-              {stats.pendingReferralWithdrawal.toLocaleString(
-                'en-NG'
-              )}{' '}
-              pending
+              ₦{stats.pendingReferralWithdrawal.toLocaleString('en-NG')} pending
             </span>
           </div>
         </div>
@@ -473,33 +408,21 @@ export default function DashboardBentoGrid() {
         {/* Needs Attention */}
         <div
           className={`card-base card-gradient-bg border-red-500/30 transition-all ${
-            stats.failedOrders > 0
-              ? 'bg-red-500/5' :''
+            stats.failedOrders > 0 ? 'bg-red-500/5' : ''
           }`}
         >
           <div className="flex items-center justify-between mb-3">
-            <p className="section-label text-red-400/70">
-              NEEDS ATTENTION
-            </p>
-
+            <p className="section-label text-red-400/70">NEEDS ATTENTION</p>
             <div className="p-2 rounded-lg bg-red-400/10">
-              <AlertCircle
-                size={16}
-                className="text-red-400"
-              />
+              <AlertCircle size={16} className="text-red-400" />
             </div>
           </div>
-
           <div className="text-2xl font-extrabold tabular-nums mb-1 text-red-400">
-            {statsLoading
-              ? '...'
-              : stats.failedOrders}
+            {statsLoading ? '...' : stats.failedOrders}
           </div>
-
           <p className="text-xs text-muted-foreground">
             Failed orders · Refunds pending
           </p>
-
           <div className="mt-3">
             <button className="text-xs text-red-400 hover:underline font-medium">
               View failed orders →
@@ -510,28 +433,15 @@ export default function DashboardBentoGrid() {
         {/* Completed */}
         <div className="card-base card-gradient-bg hover:border-primary/20 transition-all">
           <div className="flex items-center justify-between mb-3">
-            <p className="section-label">
-              COMPLETED
-            </p>
-
+            <p className="section-label">COMPLETED</p>
             <div className="p-2 rounded-lg bg-primary/10">
-              <CheckCircle
-                size={16}
-                className="text-primary"
-              />
+              <CheckCircle size={16} className="text-primary" />
             </div>
           </div>
-
           <div className="text-2xl font-extrabold tabular-nums mb-1 text-primary">
-            {statsLoading
-              ? '...'
-              : stats.completedOrders}
+            {statsLoading ? '...' : stats.completedOrders}
           </div>
-
-          <p className="text-xs text-muted-foreground">
-            Orders fulfilled
-          </p>
-
+          <p className="text-xs text-muted-foreground">Orders fulfilled</p>
           <div className="mt-2">
             <div className="flex items-center gap-1.5">
               <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
@@ -541,22 +451,17 @@ export default function DashboardBentoGrid() {
                     width: `${
                       stats.totalOrders > 0
                         ? Math.round(
-                            (stats.completedOrders /
-                              stats.totalOrders) *
-                              100
+                            (stats.completedOrders / stats.totalOrders) * 100
                           )
                         : 0
                     }%`,
                   }}
                 />
               </div>
-
               <span className="text-xs text-muted-foreground tabular-nums w-8 text-right">
                 {stats.totalOrders > 0
                   ? Math.round(
-                      (stats.completedOrders /
-                        stats.totalOrders) *
-                        100
+                      (stats.completedOrders / stats.totalOrders) * 100
                     )
                   : 0}
                 %
@@ -569,29 +474,24 @@ export default function DashboardBentoGrid() {
       {/* Fund Wallet Modal */}
       <Modal
         open={fundModalOpen}
-        onClose={() => setFundModalOpen(false)}
+        onClose={closeFundModal}
         title="Fund Your Wallet"
       >
         <div className="space-y-5">
-
           {/* Amount */}
           <div>
             <label className="block text-sm font-medium mb-2">
               Enter Amount (₦)
             </label>
-
             <input
               type="number"
               className="input-field text-lg font-bold"
               placeholder="5,000"
               value={fundAmount}
-              onChange={(e) =>
-                setFundAmount(e.target.value)
-              }
+              onChange={(e) => setFundAmount(e.target.value)}
               min={500}
               max={500000}
             />
-
             <p className="text-xs text-muted-foreground mt-1.5">
               Minimum: ₦500 · Maximum: ₦500,000
             </p>
@@ -602,18 +502,16 @@ export default function DashboardBentoGrid() {
             <p className="text-xs font-medium text-muted-foreground mb-2">
               Quick amounts
             </p>
-
             <div className="grid grid-cols-3 gap-2">
               {quickAmounts.map((amt) => (
                 <button
                   key={`quick-${amt}`}
                   type="button"
-                  onClick={() =>
-                    setFundAmount(String(amt))
-                  }
+                  onClick={() => setFundAmount(String(amt))}
                   className={`py-2 rounded-lg text-xs font-semibold border transition-all ${
                     fundAmount === String(amt)
-                      ? 'border-primary bg-primary/10 text-primary' :'border-border hover:border-primary/50 text-muted-foreground hover:text-foreground'
+                      ? 'border-primary bg-primary/10 text-primary'
+                      : 'border-border hover:border-primary/50 text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   ₦{amt.toLocaleString('en-NG')}
@@ -622,155 +520,116 @@ export default function DashboardBentoGrid() {
             </div>
           </div>
 
-          {/* Payment Method */}
-          <div>
-            <label className="block text-sm font-medium mb-2">
-              Payment Method
-            </label>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-
-              {/* Paystack */}
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedMethod('paystack')
-                }
-                className={`border rounded-lg p-3 flex items-center gap-3 text-left transition-all ${
-                  selectedMethod === 'paystack' ?'border-primary bg-primary/10' :'border-border hover:border-primary/50'
-                }`}
-              >
-                <span className="text-xl">
-                  💳
-                </span>
-
-                <div>
-                  <p
-                    className={`text-sm font-semibold ${
-                      selectedMethod === 'paystack' ?'text-primary' :''
-                    }`}
-                  >
-                    Paystack
-                  </p>
-
-                  <p className="text-xs text-muted-foreground">
-                    Secure online payment
-                  </p>
+          {/* Bank Transfer Details */}
+          <div className="space-y-3">
+            <div className="p-4 rounded-lg bg-yellow-500/5 border border-yellow-500/20">
+              <p className="text-sm font-semibold text-yellow-400 mb-3">
+                Transfer to this account
+              </p>
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Bank</span>
+                  <span className="font-semibold text-right">
+                    {BANK_DETAILS.bankName}
+                  </span>
                 </div>
-              </button>
-
-              {/* Bank Transfer */}
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedMethod('bank_transfer')
-                }
-                className={`border rounded-lg p-3 flex items-center gap-3 text-left transition-all ${
-                  selectedMethod === 'bank_transfer' ?'border-primary bg-primary/10' :'border-border hover:border-primary/50'
-                }`}
-              >
-                <span className="text-xl">
-                  🏦
-                </span>
-
-                <div>
-                  <p
-                    className={`text-sm font-semibold ${
-                      selectedMethod === 'bank_transfer' ?'text-primary' :''
-                    }`}
-                  >
-                    Bank Transfer
-                  </p>
-
-                  <p className="text-xs text-muted-foreground">
-                    Manual payment
-                  </p>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Account name</span>
+                  <span className="font-semibold text-right">
+                    {BANK_DETAILS.accountName}
+                  </span>
                 </div>
-              </button>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Account number</span>
+                  <span className="font-semibold text-right">
+                    {BANK_DETAILS.accountNumber}
+                  </span>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground mt-3">
+                Transfer the exact amount entered above. Your wallet will only
+                be credited after PrimeBoost verifies that the money has been
+                received.
+              </p>
+            </div>
 
+            {/* Transfer Reference */}
+            <div>
+              <label className="block text-sm font-medium mb-2">
+                Transfer Reference (optional)
+              </label>
+              <input
+                type="text"
+                className="input-field"
+                placeholder="Enter your bank transfer reference"
+                value={transferReference}
+                onChange={(e) => setTransferReference(e.target.value)}
+              />
+            </div>
+
+            {/* Receipt Upload */}
+            <div>
+              <label className="block text-sm font-medium mb-2">
+                Upload Payment Receipt
+              </label>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                className="input-field"
+                onChange={(e) =>
+                  setProofFile(e.target.files?.[0] || null)
+                }
+              />
+              <p className="text-xs text-muted-foreground mt-1.5">
+                JPG, PNG, WEBP or PDF · Maximum 5MB.
+              </p>
+              {proofFile && (
+                <p className="text-xs text-green-400 mt-2">
+                  Selected: {proofFile.name}
+                </p>
+              )}
             </div>
           </div>
 
-          {/* Bank Transfer Notice */}
-          {selectedMethod === 'bank_transfer' && (
-            <div className="p-3 rounded-lg bg-yellow-500/5 border border-yellow-500/20">
-              <p className="text-sm font-semibold text-yellow-400 mb-1">
-                Bank Transfer
-              </p>
-
-              <p className="text-xs text-muted-foreground">
-                Bank transfer payment will be completed
-                manually. You will receive the bank
-                details and submit your payment proof
-                in the next step.
-              </p>
+          {/* Amount Summary */}
+          {fundAmount && Number(fundAmount) >= 500 && (
+            <div className="p-3 rounded-lg bg-primary/5 border border-primary/20">
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Amount</span>
+                <span className="font-semibold tabular-nums">
+                  ₦{Number(fundAmount).toLocaleString('en-NG')}
+                </span>
+              </div>
+              <div className="flex justify-between text-sm mt-1">
+                <span className="text-muted-foreground">Processing fee</span>
+                <span className="font-semibold tabular-nums text-green-400">
+                  ₦0
+                </span>
+              </div>
+              <div className="border-t border-border mt-2 pt-2 flex justify-between">
+                <span className="font-semibold text-sm">Total</span>
+                <span className="font-extrabold gold-gradient-text tabular-nums">
+                  ₦{Number(fundAmount).toLocaleString('en-NG')}
+                </span>
+              </div>
             </div>
           )}
 
-          {/* Amount Summary */}
-          {fundAmount &&
-            Number(fundAmount) >= 500 && (
-              <div className="p-3 rounded-lg bg-primary/5 border border-primary/20">
-
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">
-                    Amount
-                  </span>
-
-                  <span className="font-semibold tabular-nums">
-                    ₦
-                    {Number(
-                      fundAmount
-                    ).toLocaleString('en-NG')}
-                  </span>
-                </div>
-
-                <div className="flex justify-between text-sm mt-1">
-                  <span className="text-muted-foreground">
-                    Processing fee
-                  </span>
-
-                  <span className="font-semibold tabular-nums text-green-400">
-                    ₦0
-                  </span>
-                </div>
-
-                <div className="border-t border-border mt-2 pt-2 flex justify-between">
-                  <span className="font-semibold text-sm">
-                    Total
-                  </span>
-
-                  <span className="font-extrabold gold-gradient-text tabular-nums">
-                    ₦
-                    {Number(
-                      fundAmount
-                    ).toLocaleString('en-NG')}
-                  </span>
-                </div>
-
-              </div>
-            )}
-
-          {/* Payment Button */}
+          {/* Submit Payment Proof */}
           <button
             onClick={handleFundWallet}
             disabled={
               fundLoading ||
               !fundAmount ||
+              !Number.isFinite(Number(fundAmount)) ||
               Number(fundAmount) < 500 ||
-              Number(fundAmount) > 500000
+              Number(fundAmount) > 500000 ||
+              !proofFile
             }
             className="btn-primary w-full py-3 rounded-xl text-sm font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            {fundLoading
-              ? 'Opening Paystack...'
-              : selectedMethod === 'bank_transfer'
-              ? `Continue with Bank Transfer`
-              : `Pay ₦${Number(
-                  fundAmount || 0
-                ).toLocaleString('en-NG')}`}
+            {fundLoading ? 'Submitting...' : 'I Have Made the Transfer'}
           </button>
-
         </div>
       </Modal>
     </>
