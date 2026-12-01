@@ -1,5 +1,4 @@
 'use client';
-
 import React, { useState, useRef, useEffect } from 'react';
 import {
   MessageCircle,
@@ -20,14 +19,12 @@ import {
   Paperclip,
   Smile,
 } from 'lucide-react';
-
 interface ChatMessage {
   id: string;
   role: 'user' | 'agent';
   text: string;
   time: string;
 }
-
 interface TicketForm {
   subject: string;
   category: string;
@@ -35,7 +32,6 @@ interface TicketForm {
   description: string;
   orderId: string;
 }
-
 interface ContactForm {
   name: string;
   email: string;
@@ -43,7 +39,6 @@ interface ContactForm {
   subject: string;
   message: string;
 }
-
 const BOT_RESPONSES: Record<string, string> = {
   default: "Thanks for reaching out! A support agent will be with you shortly. In the meantime, can you describe your issue in detail?",
   order: "I can see you have a question about an order. Please provide your Order ID and I'll pull up the details for you.",
@@ -51,7 +46,6 @@ const BOT_RESPONSES: Record<string, string> = {
   refund: "Refund requests are processed within 3–5 business days. Please provide your order ID and reason for the refund.",
   account: "For account-related issues, please verify your registered email address so we can locate your account.",
 };
-
 function getBotResponse(text: string): string {
   const lower = text.toLowerCase();
   if (lower.includes('order')) return BOT_RESPONSES.order;
@@ -60,11 +54,9 @@ function getBotResponse(text: string): string {
   if (lower.includes('account') || lower.includes('login') || lower.includes('password')) return BOT_RESPONSES.account;
   return BOT_RESPONSES.default;
 }
-
 function formatTime(date: Date): string {
   return date.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', hour12: true });
 }
-
 export default function SupportCenterContent() {
   const [activeTab, setActiveTab] = useState<'contact' | 'ticket'>('contact');
   const [chatOpen, setChatOpen] = useState(false);
@@ -74,7 +66,6 @@ export default function SupportCenterContent() {
   const [contactSubmitted, setContactSubmitted] = useState(false);
   const [ticketSubmitted, setTicketSubmitted] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: '1',
@@ -83,7 +74,6 @@ export default function SupportCenterContent() {
       time: formatTime(new Date()),
     },
   ]);
-
   const [contactForm, setContactForm] = useState<ContactForm>({
     name: '',
     email: '',
@@ -91,7 +81,6 @@ export default function SupportCenterContent() {
     subject: '',
     message: '',
   });
-
   const [ticketForm, setTicketForm] = useState<TicketForm>({
     subject: '',
     category: '',
@@ -99,28 +88,23 @@ export default function SupportCenterContent() {
     description: '',
     orderId: '',
   });
-
   useEffect(() => {
     if (messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, isTyping]);
-
   const sendMessage = () => {
     const text = chatInput.trim();
     if (!text) return;
-
     const userMsg: ChatMessage = {
       id: Date.now().toString(),
       role: 'user',
       text,
       time: formatTime(new Date()),
     };
-
     setMessages((prev) => [...prev, userMsg]);
     setChatInput('');
     setIsTyping(true);
-
     setTimeout(() => {
       setIsTyping(false);
       const agentMsg: ChatMessage = {
@@ -132,21 +116,18 @@ export default function SupportCenterContent() {
       setMessages((prev) => [...prev, agentMsg]);
     }, 1500);
   };
-
   const handleContactSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setContactSubmitted(true);
     setTimeout(() => setContactSubmitted(false), 4000);
     setContactForm({ name: '', email: '', phone: '', subject: '', message: '' });
   };
-
   const handleTicketSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setTicketSubmitted(true);
     setTimeout(() => setTicketSubmitted(false), 4000);
     setTicketForm({ subject: '', category: '', priority: 'medium', description: '', orderId: '' });
   };
-
   return (
     <div className="space-y-6 pb-24">
       {/* Header */}
@@ -160,7 +141,6 @@ export default function SupportCenterContent() {
           Support Online
         </span>
       </div>
-
       {/* Quick Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
@@ -178,10 +158,9 @@ export default function SupportCenterContent() {
           </div>
         ))}
       </div>
-
       {/* WhatsApp Button */}
       <a
-        href="https://wa.me/2349168783729?text=Hello%20PrimeBoost%20Nigeria%20Support"
+        href="https://wa.me/2347082653790?text=Hello%20PrimeBoost%20Nigeria%20Support"
         target="_blank"
         rel="noopener noreferrer"
         className="flex items-center gap-3 p-4 rounded-xl border border-green-500/30 bg-green-500/5 hover:bg-green-500/10 transition-all group"
@@ -197,7 +176,6 @@ export default function SupportCenterContent() {
         </div>
         <ChevronDown size={16} className="text-muted-foreground rotate-[-90deg] group-hover:translate-x-1 transition-transform" />
       </a>
-
       {/* Tabs */}
       <div className="flex gap-1 p-1 bg-muted/30 rounded-xl w-full sm:w-fit">
         {(['contact', 'ticket'] as const).map((tab) => (
@@ -217,20 +195,17 @@ export default function SupportCenterContent() {
           </button>
         ))}
       </div>
-
       {/* Contact Form */}
       {activeTab === 'contact' && (
         <div className="glass-card rounded-2xl p-6">
           <h2 className="text-lg font-semibold mb-1">Send Us a Message</h2>
           <p className="text-sm text-muted-foreground mb-6">We'll get back to you within 2 business hours.</p>
-
           {contactSubmitted && (
             <div className="flex items-center gap-3 p-4 rounded-xl bg-green-500/10 border border-green-500/30 mb-6">
               <CheckCircle size={18} className="text-green-400 flex-shrink-0" />
               <p className="text-sm text-green-400">Message sent successfully! We'll respond to your email shortly.</p>
             </div>
           )}
-
           <form onSubmit={handleContactSubmit} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -256,7 +231,6 @@ export default function SupportCenterContent() {
                 />
               </div>
             </div>
-
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1.5">Phone Number</label>
@@ -280,7 +254,6 @@ export default function SupportCenterContent() {
                 />
               </div>
             </div>
-
             <div>
               <label className="block text-xs font-medium text-muted-foreground mb-1.5">Message *</label>
               <textarea
@@ -292,7 +265,6 @@ export default function SupportCenterContent() {
                 className="input-field resize-none"
               />
             </div>
-
             <button type="submit" className="btn-primary px-6 py-2.5 rounded-lg flex items-center gap-2 text-sm">
               <Send size={15} />
               Send Message
@@ -300,13 +272,11 @@ export default function SupportCenterContent() {
           </form>
         </div>
       )}
-
       {/* Ticket Form */}
       {activeTab === 'ticket' && (
         <div className="glass-card rounded-2xl p-6">
           <h2 className="text-lg font-semibold mb-1">Submit a Support Ticket</h2>
           <p className="text-sm text-muted-foreground mb-6">Track your issue with a dedicated ticket number.</p>
-
           {ticketSubmitted && (
             <div className="flex items-center gap-3 p-4 rounded-xl bg-green-500/10 border border-green-500/30 mb-6">
               <CheckCircle size={18} className="text-green-400 flex-shrink-0" />
@@ -316,7 +286,6 @@ export default function SupportCenterContent() {
               </div>
             </div>
           )}
-
           <form onSubmit={handleTicketSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-medium text-muted-foreground mb-1.5">Ticket Subject *</label>
@@ -329,7 +298,6 @@ export default function SupportCenterContent() {
                 className="input-field"
               />
             </div>
-
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1.5">Category *</label>
@@ -372,7 +340,6 @@ export default function SupportCenterContent() {
                 />
               </div>
             </div>
-
             <div>
               <label className="block text-xs font-medium text-muted-foreground mb-1.5">Detailed Description *</label>
               <textarea
@@ -384,7 +351,6 @@ export default function SupportCenterContent() {
                 className="input-field resize-none"
               />
             </div>
-
             <div className="flex items-center gap-3">
               <button type="submit" className="btn-primary px-6 py-2.5 rounded-lg flex items-center gap-2 text-sm">
                 <Ticket size={15} />
@@ -395,7 +361,6 @@ export default function SupportCenterContent() {
           </form>
         </div>
       )}
-
       {/* Contact Info Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {[
@@ -410,7 +375,7 @@ export default function SupportCenterContent() {
           {
             icon: Phone,
             title: 'Phone Support',
-            detail: '+234 916 878 3729',
+            detail: '+234 708 265 3790',
             sub: 'Mon–Fri, 8am–6pm WAT',
             color: 'text-blue-400',
             bg: 'bg-blue-400/10',
@@ -436,7 +401,6 @@ export default function SupportCenterContent() {
           </div>
         ))}
       </div>
-
       {/* Live Chat Widget */}
       {/* Chat Toggle Button */}
       {!chatOpen && (
@@ -448,7 +412,6 @@ export default function SupportCenterContent() {
           <MessageCircle size={22} />
         </button>
       )}
-
       {/* Chat Window */}
       {chatOpen && (
         <div
@@ -486,7 +449,6 @@ export default function SupportCenterContent() {
               </button>
             </div>
           </div>
-
           {!chatMinimized && (
             <>
               {/* Messages */}
@@ -519,7 +481,6 @@ export default function SupportCenterContent() {
                     </div>
                   </div>
                 ))}
-
                 {isTyping && (
                   <div className="flex gap-2 items-end">
                     <div className="w-7 h-7 rounded-full gold-gradient-bg flex items-center justify-center flex-shrink-0">
@@ -534,7 +495,6 @@ export default function SupportCenterContent() {
                 )}
                 <div ref={messagesEndRef} />
               </div>
-
               {/* Quick Replies */}
               <div className="px-3 py-2 flex gap-2 overflow-x-auto scrollbar-gold flex-shrink-0 border-t border-border/50">
                 {['Order issue', 'Payment help', 'Refund request', 'Account problem'].map((q) => (
@@ -549,7 +509,6 @@ export default function SupportCenterContent() {
                   </button>
                 ))}
               </div>
-
               {/* Input */}
               <div className="flex items-center gap-2 p-3 border-t border-border flex-shrink-0">
                 <button className="p-1.5 text-muted-foreground hover:text-foreground transition-colors flex-shrink-0" aria-label="Attach file">
