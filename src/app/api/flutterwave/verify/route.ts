@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 export async function POST(request: NextRequest) {
   try {
@@ -64,7 +65,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Payment details do not match this wallet funding request.' }, { status: 400 });
     }
 
-    const { data: reconciliation, error: rpcError } = await supabase.rpc('reconcile_flutterwave_wallet_funding', {
+    const adminSupabase = createAdminClient();
+    const { data: reconciliation, error: rpcError } = await adminSupabase.rpc('reconcile_flutterwave_wallet_funding', {
       p_user_id: user.id,
       p_tx_ref: txRef,
       p_amount: expectedAmount,
