@@ -262,6 +262,42 @@ export default function DashboardBentoGrid() {
     }
   };
 
+
+  const handleFlutterwaveFunding = async () => {
+    const amount = Number(fundAmount);
+    if (!Number.isInteger(amount) || amount < 500 || amount > 500000) {
+      toast.error('Enter an amount between ₦500 and ₦500,000.');
+      return;
+    }
+    if (!user?.id) {
+      toast.error('Please log in again before funding your wallet.');
+      return;
+    }
+
+    setFundLoading(true);
+    try {
+      const response = await fetch('/api/flutterwave/initialize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result?.success || !result?.payment_link) {
+        throw new Error(result?.error || 'Unable to start Flutterwave checkout.');
+      }
+
+      const checkoutUrl = new URL(result.payment_link);
+      if (checkoutUrl.protocol !== 'https:' || checkoutUrl.hostname !== 'checkout.flutterwave.com') {
+        throw new Error('Flutterwave returned an invalid checkout link.');
+      }
+      window.location.assign(checkoutUrl.toString());
+    } catch (error: any) {
+      console.error('Flutterwave wallet funding error:', error);
+      toast.error(error?.message || 'Unable to start payment. Please try again.');
+      setFundLoading(false);
+    }
+  };
+
   const quickAmounts = [1000, 2000, 5000, 10000, 20000, 50000];
 
   const closeFundModal = () => {
@@ -518,6 +554,21 @@ export default function DashboardBentoGrid() {
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Flutterwave Checkout */}
+          <button
+            type="button"
+            onClick={handleFlutterwaveFunding}
+            disabled={fundLoading || !fundAmount || !Number.isInteger(Number(fundAmount)) || Number(fundAmount) < 500 || Number(fundAmount) > 500000}
+            className="btn-primary w-full py-3 rounded-xl text-sm font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {fundLoading ? 'Connecting to Flutterwave...' : 'Pay Securely with Flutterwave'}
+          </button>
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            <span>OR PAY BY BANK TRANSFER</span>
+            <span className="h-px flex-1 bg-border" />
           </div>
 
           {/* Bank Transfer Details */}
