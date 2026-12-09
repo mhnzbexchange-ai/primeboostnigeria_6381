@@ -23,7 +23,18 @@ CREATE POLICY "Users can view their Flutterwave wallet payments"
   USING (auth.uid() = user_id);
 
 REVOKE INSERT, UPDATE, DELETE ON public.flutterwave_wallet_payments FROM anon, authenticated;
-GRANT SELECT ON public.flutterwave_wallet_payments TO authenticated;
+GRANT SELECT, INSERT ON public.flutterwave_wallet_payments TO authenticated;
+
+DROP POLICY IF EXISTS "Users can create their own pending Flutterwave payments" ON public.flutterwave_wallet_payments;
+CREATE POLICY "Users can create their own pending Flutterwave payments"
+  ON public.flutterwave_wallet_payments FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    auth.uid() = user_id
+    AND status = 'pending'
+    AND flutterwave_transaction_id IS NULL
+    AND paid_at IS NULL
+  );
 
 CREATE OR REPLACE FUNCTION public.reconcile_flutterwave_wallet_funding(
   p_user_id UUID,
