@@ -34,11 +34,15 @@ function FlutterwaveCallbackContent() {
       }
 
       try {
-        const response = await fetch('/api/flutterwave/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tx_ref: txRef, transaction_id: transactionId }),
-        });
+        const isOrderPayment = txRef.startsWith('PB-FLW-ORDER-');
+        const response = await fetch(
+          isOrderPayment ? '/api/flutterwave/order/verify' : '/api/flutterwave/verify',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tx_ref: txRef, transaction_id: transactionId }),
+          }
+        );
         const result = await response.json();
 
         if (!response.ok || !result?.success) {
@@ -47,7 +51,11 @@ function FlutterwaveCallbackContent() {
 
         if (active) {
           setStatus('success');
-          setMessage(`₦${Number(result.amount || 0).toLocaleString('en-NG')} has been added to your wallet.`);
+          setMessage(
+            txRef.startsWith('PB-FLW-ORDER-')
+              ? 'Your payment is confirmed and your service order has been created.'
+              : `₦${Number(result.amount || 0).toLocaleString('en-NG')} has been added to your wallet.`
+          );
           window.setTimeout(() => router.push('/user-dashboard'), 2500);
         }
       } catch (error) {
