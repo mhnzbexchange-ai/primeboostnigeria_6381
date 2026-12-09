@@ -76,7 +76,7 @@ export default function OrderFormWizard() {
   const [walletId, setWalletId] = useState<string | null>(null);
 
   const [paymentMethod, setPaymentMethod] = useState<
-    'wallet' | 'bank_transfer'
+    'wallet' | 'bank_transfer' | 'flutterwave'
   >('wallet');
 
   const [proofFile, setProofFile] = useState<File | null>(null);
@@ -510,6 +510,41 @@ export default function OrderFormWizard() {
     }
   };
 
+
+  const submitFlutterwaveOrder = async (data: OrderFormData) => {
+    if (!user?.id || !selectedService) {
+      toast.error('Please sign in and select a service.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const response = await fetch('/api/flutterwave/order/initialize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          service_id: data.serviceId,
+          platform: data.platform,
+          target_url: data.url,
+          quantity: Number(data.quantity),
+          discount_code: discountApplied ? DISCOUNT_CODE : '',
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result?.success || !result?.payment_link) {
+        throw new Error(result?.error || 'Unable to start Flutterwave checkout.');
+      }
+      const checkoutUrl = new URL(result.payment_link);
+      if (checkoutUrl.protocol !== 'https:' || checkoutUrl.hostname !== 'checkout.flutterwave.com') {
+        throw new Error('Flutterwave returned an invalid checkout link.');
+      }
+      window.location.assign(checkoutUrl.toString());
+    } catch (error: any) {
+      console.error('Flutterwave order payment error:', error);
+      toast.error(error?.message || 'Unable to start payment. Please try again.');
+      setLoading(false);
+    }
+  };
+
   /*
    * ============================================================
    * FORM SUBMIT
@@ -532,6 +567,8 @@ export default function OrderFormWizard() {
 
     if (paymentMethod === 'bank_transfer') {
       await submitBankTransferOrder(data);
+    } else if (paymentMethod === 'flutterwave') {
+      await submitFlutterwaveOrder(data);
     } else {
       await submitWalletOrder(data);
     }
@@ -1538,7 +1575,7 @@ export default function OrderFormWizard() {
                 order.
               </p>
 
-              <div className="grid grid-cols-2 gap-3 mb-5">
+              <div className="grid grid-cols-3 gap-3 mb-5">
                 {/* WALLET */}
 
                 <button
@@ -1599,7 +1636,34 @@ export default function OrderFormWizard() {
                     Manual verification
                   </span>
                 </button>
+
+                {/* FLUTTERWAVE */}
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('flutterwave')}
+                  className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-all duration-200 ${
+                    paymentMethod === 'flutterwave'
+                      ? 'border-primary bg-primary/10 glow-gold-sm'
+                      : 'border-border hover:border-primary/40 bg-muted/20'
+                  }`}
+                >
+                  <span className="text-2xl">💳</span>
+                  <span className={`text-xs font-bold ${
+                    paymentMethod === 'flutterwave' ? 'text-primary' : 'text-foreground'
+                  }`}>Flutterwave</span>
+                  <span className="text-[10px] text-muted-foreground">Pay directly</span>
+                </button>
               </div>
+
+              {paymentMethod === 'flutterwave' && (
+                <div className="p-4 rounded-xl bg-primary/5 border border-primary/20 space-y-2 mb-4">
+                  <p className="text-sm font-semibold">Secure online payment</p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    You will be redirected to Flutterwave to pay ₦{totalPrice.toLocaleString('en-NG')}.
+                    PrimeBoost will create your order only after Flutterwave confirms successful payment.
+                  </p>
+                </div>
+              )}
 
               {/* WALLET PAYMENT */}
 
@@ -1971,6 +2035,11 @@ export default function OrderFormWizard() {
               ) : paymentMethod === 'bank_transfer' ? (
                 <>
                   🏦 Submit Order · ₦
+                  {totalPrice.toLocaleString('en-NG')}
+                </>
+              ) : paymentMethod === 'flutterwave' ? (
+                <>
+                  Pay with Flutterwave · ₦
                   {totalPrice.toLocaleString('en-NG')}
                 </>
               ) : (
