@@ -51,10 +51,6 @@ DECLARE
   v_payment public.flutterwave_wallet_payments%ROWTYPE;
   v_wallet public.wallets%ROWTYPE;
 BEGIN
-  IF auth.uid() IS NULL OR auth.uid() <> p_user_id THEN
-    RAISE EXCEPTION 'Unauthorized';
-  END IF;
-
   SELECT * INTO v_payment
   FROM public.flutterwave_wallet_payments
   WHERE tx_ref = p_tx_ref AND user_id = p_user_id
@@ -107,6 +103,6 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.reconcile_flutterwave_wallet_funding(UUID, TEXT, NUMERIC, BIGINT) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.reconcile_flutterwave_wallet_funding(UUID, TEXT, NUMERIC, BIGINT) TO authenticated;
+REVOKE ALL ON FUNCTION public.reconcile_flutterwave_wallet_funding(UUID, TEXT, NUMERIC, BIGINT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.reconcile_flutterwave_wallet_funding(UUID, TEXT, NUMERIC, BIGINT) TO service_role;
 NOTIFY pgrst, 'reload schema';
