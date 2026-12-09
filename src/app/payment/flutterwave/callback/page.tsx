@@ -20,7 +20,7 @@ function FlutterwaveCallbackContent() {
       if (paymentStatus === 'cancelled') {
         if (active) {
           setStatus('failed');
-          setMessage('Payment was cancelled. No money has been added to your wallet.');
+          setMessage('Payment was cancelled. No wallet funds or service order were created.');
         }
         return;
       }
